@@ -1,0 +1,197 @@
+import tkinter as tk
+from tkinter import messagebox, filedialog
+import random
+import os
+
+# Try to import pygame for audio playback. If unavailable, buttons will show instructions.
+try:
+    import pygame
+    PYGAME_OK = True
+except Exception:
+    PYGAME_OK = False
+
+WIDTH, HEIGHT = 900, 600
+CONFETTI_COLORS = ['#ff6b6b','#ffd76b','#76f29a','#6bd0ff','#c28bff','#ff9aa2','#ff9a76','#fff']
+
+class Confetti:
+    def __init__(self, canvas, x, y):
+        self.canvas = canvas
+        self.x = x
+        self.y = y
+        self.vx = random.uniform(-3, 3)
+        self.vy = random.uniform(1, 6)
+        self.size = random.randint(6, 14)
+        self.color = random.choice(CONFETTI_COLORS)
+        self.id = canvas.create_rectangle(self.x, self.y,
+                                          self.x + self.size, self.y + self.size,
+                                          fill=self.color, outline='')
+    def update(self):
+        self.x += self.vx
+        self.y += self.vy
+        self.vy += 0.12  # gravity
+        self.canvas.coords(self.id, self.x, self.y, self.x + self.size, self.y + self.size)
+        return self.y < HEIGHT + 40
+
+class BirthdayApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("Happy Birthday!")
+        self.canvas = tk.Canvas(root, width=WIDTH, height=HEIGHT, bg='#061125', highlightthickness=0)
+        self.canvas.pack(fill='both', expand=True)
+
+        self.title_text = tk.StringVar(value="Happy Birthday!")
+        self.subtitle_text = tk.StringVar(value="Wishing you a day full of love and laughter.")
+        self.title_label = tk.Label(root, textvariable=self.title_text, fg='white', bg='#061125',
+                                    font=('Segoe UI', 20, 'bold'))
+        self.subtitle_label = tk.Label(root, textvariable=self.subtitle_text, fg='#e9f5ff', bg='#061125',
+                                       font=('Segoe UI', 12))
+        self.canvas.create_window(WIDTH//2, 40, window=self.title_label)
+        self.canvas.create_window(WIDTH//2, 80, window=self.subtitle_label)
+
+        self.name_entry = tk.Entry(root, width=24, font=('Segoe UI', 11))
+        self.celebrate_btn = tk.Button(root, text="Celebrate 🎉", command=self.celebrate, bg='#ff6b6b', fg='white',
+                                       font=('Segoe UI', 11), activebackground='#ff4b4b')
+        self.canvas.create_window(WIDTH//2 - 160, HEIGHT - 50, window=self.name_entry)
+        self.canvas.create_window(WIDTH//2 - 20, HEIGHT - 50, window=self.celebrate_btn)
+
+        # Music controls
+        self.play_btn = tk.Button(root, text="Play Music ▶", command=self.play_music, bg='#7c5cff', fg='white')
+        self.stop_btn = tk.Button(root, text="Stop Music ⏹", command=self.stop_music, bg='#444', fg='white')
+        self.canvas.create_window(WIDTH//2 + 120, HEIGHT - 50, window=self.play_btn)
+        self.canvas.create_window(WIDTH//2 + 260, HEIGHT - 50, window=self.stop_btn)
+
+        # draw cake and candle
+        self.draw_cake()
+        self.flame_base_coords = self.flame_base_coords  # created by draw_cake
+        self.flame_id = self.flame_id
+
+        self.confetti = []
+        self.running = True
+        self._animate()
+        root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.canvas.bind("<Button-1>", lambda e: self._spawn_confetti(e.x, e.y, count=80))
+
+        # Audio state
+        self.audio_file = None
+        if PYGAME_OK:
+            # initialize pygame mixer (use reasonable defaults)
+            try:
+                pygame.mixer.init()
+            except Exception as e:
+                print("pygame.mixer.init() failed:", e)
+                # leave PYGAME_OK True but playback may still fail; we'll catch errors on play
+
+        # If pygame not installed, show hint on the play button
+        if not PYGAME_OK:
+            self.play_btn.config(text="Play Music (Install pygame)")
+
+    def draw_cake(self):
+        cx = WIDTH // 2
+        base_y = HEIGHT // 2 + 60
+        self.canvas.create_rectangle(cx-140, base_y-40, cx+140, base_y+40, fill='#ffd7b5', outline='', width=0)
+        self.canvas.create_rectangle(cx-100, base_y-90, cx+100, base_y-40, fill='#ffe7f0', outline='', width=0)
+        self.candle_id = self.canvas.create_rectangle(cx-8, base_y-140, cx+8, base_y-108, fill='white', outline='')
+        self.flame_base_coords = (cx-10, base_y-150, cx+10, base_y-132)
+        self.flame_id = self.canvas.create_oval(*self.flame_base_coords, fill='#ffb84d', outline='')
+        for i in range(12):
+            rx = random.randint(cx-120, cx+120)
+            ry = random.randint(base_y-80, base_y+30)
+            col = random.choice(['#c28bff','#ff9aa2','#76f29a','#6bd0ff'])
+            self.canvas.create_oval(rx, ry, rx+8, ry+8, fill=col, outline='')
+
+    def _spawn_confetti(self, x=None, y=None, count=40):
+        if x is None:
+            x = random.randint(100, WIDTH-100)
+        if y is None:
+            y = 60
+        for _ in range(count):
+            px = x + random.uniform(-80, 80)
+            py = y + random.uniform(-20, 20)
+            self.confetti.append(Confetti(self.canvas, px, py))
+
+    def celebrate(self):
+        name = self.name_entry.get().strip()
+        if name:
+            self.title_text.set(f"Happy Birthday, {name}!")
+            self.subtitle_text.set(f"Today is all about you, {name} — enjoy!")
+        else:
+            self.title_text.set("Happy Birthday!")
+            self.subtitle_text.set("Wishing you a day full of love and laughter.")
+        midx, midy = WIDTH//2, HEIGHT//2 - 40
+        self._spawn_confetti(midx, midy, count=80)
+
+    def _animate(self):
+        if not self.running:
+            return
+        s = 1 + 0.08 * random.uniform(-1, 1)
+        x1, y1, x2, y2 = self.flame_base_coords
+        cx = (x1 + x2) / 2
+        cy = (y1 + y2) / 2
+        w = (x2 - x1) * s
+        h = (y2 - y1) * s
+        self.canvas.coords(self.flame_id, cx - w/2, cy - h/2, cx + w/2, cy + h/2)
+        flame_col = random.choice(['#ffd76b', '#ffb84d', '#ff8a5c', '#fff3'])
+        self.canvas.itemconfig(self.flame_id, fill=flame_col)
+
+        alive = []
+        for c in list(self.confetti):
+            if c.update():
+                alive.append(c)
+            else:
+                try:
+                    self.canvas.delete(c.id)
+                except Exception:
+                    pass
+        self.confetti = alive
+
+        if random.random() < 0.02:
+            self._spawn_confetti(random.randint(100, WIDTH-100), 20, count=6)
+
+        self.root.after(18, self._animate)
+
+    def _on_close(self):
+        self.running = False
+        # stop music if playing
+        try:
+            if PYGAME_OK:
+                pygame.mixer.music.stop()
+                pygame.mixer.quit()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    def play_music(self):
+        if not PYGAME_OK:
+            messagebox.showinfo("pygame required", "Install pygame: open PowerShell and run:\n\npip install pygame")
+            return
+
+        # If no audio file yet, ask user to pick one
+        if not self.audio_file:
+            path = filedialog.askopenfilename(title="Select MP3 file", filetypes=[("Audio files", "*.mp3;*.wav;*.ogg"), ("All files","*.*")])
+            if not path:
+                return
+            self.audio_file = path
+
+        # try to load and play
+        try:
+            # load and play looped
+            pygame.mixer.music.load(self.audio_file)
+            pygame.mixer.music.play(loops=-1)
+            self.play_btn.config(relief='sunken')
+        except Exception as e:
+            messagebox.showerror("Playback error", f"Could not play file:\n{e}")
+            self.audio_file = None
+
+    def stop_music(self):
+        if PYGAME_OK:
+            try:
+                pygame.mixer.music.stop()
+                self.play_btn.config(relief='raised')
+            except Exception:
+                pass
+
+if __name__ == '__main__':
+    root = tk.Tk()
+    root.geometry(f"{WIDTH}x{HEIGHT}")
+    app = BirthdayApp(root)
+    root.mainloop()

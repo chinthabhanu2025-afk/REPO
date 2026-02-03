@@ -1,0 +1,159 @@
+import tkinter as tk
+import random
+import time
+
+WIDTH, HEIGHT = 900, 600
+CONFETTI_COLORS = ['#ff6b6b','#ffd76b','#76f29a','#6bd0ff','#c28bff','#ff9aa2','#ff9a76','#fff']
+
+class Confetti:
+    def __init__(self, canvas, x, y):
+        self.canvas = canvas
+        self.x = x
+        self.y = y
+        self.vx = random.uniform(-3, 3)
+        self.vy = random.uniform(1, 6)
+        self.size = random.randint(6, 14)
+        self.color = random.choice(CONFETTI_COLORS)
+        self.rot = random.uniform(0, 360)
+        self.id = canvas.create_rectangle(self.x, self.y,
+                                          self.x + self.size, self.y + self.size,
+                                          fill=self.color, outline='')
+    def update(self):
+        self.x += self.vx
+        self.y += self.vy
+        self.vy += 0.12  # gravity
+        self.canvas.coords(self.id, self.x, self.y, self.x + self.size, self.y + self.size)
+        # slowly rotate color shade (visual variety): not rotating shapes because Tk doesn't support rotation easily
+        return self.y < HEIGHT + 40
+
+class BirthdayApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("Happy Birthday!")
+        self.canvas = tk.Canvas(root, width=WIDTH, height=HEIGHT, bg='#061125', highlightthickness=0)
+        self.canvas.pack(fill='both', expand=True)
+
+        # top text (title)
+        self.title_text = tk.StringVar(value="Happy Birthday!")
+        self.subtitle_text = tk.StringVar(value="Wishing you a day full of love and laughter.")
+        self.title_label = tk.Label(root, textvariable=self.title_text, fg='white', bg='#061125',
+                                    font=('Segoe UI', 20, 'bold'))
+        self.subtitle_label = tk.Label(root, textvariable=self.subtitle_text, fg='#e9f5ff', bg='#061125',
+                                       font=('Segoe UI', 12))
+        # place labels using canvas window so they overlay
+        self.canvas.create_window(WIDTH//2, 40, window=self.title_label)
+        self.canvas.create_window(WIDTH//2, 80, window=self.subtitle_label)
+
+        # input + button
+        self.name_entry = tk.Entry(root, width=24, font=('Segoe UI', 11))
+        self.celebrate_btn = tk.Button(root, text="Celebrate 🎉", command=self.celebrate, bg='#ff6b6b', fg='white',
+                                       font=('Segoe UI', 11), activebackground='#ff4b4b')
+        self.canvas.create_window(WIDTH//2 - 80, HEIGHT - 50, window=self.name_entry)
+        self.canvas.create_window(WIDTH//2 + 80, HEIGHT - 50, window=self.celebrate_btn)
+
+        # draw cake and candle
+        self.draw_cake()
+
+        # flame animation parameters
+        self.flame_scale = 1.0
+        self.flame_dir = 1
+
+        # confetti container
+        self.confetti = []
+
+        # start animation
+        self.running = True
+        self._animate()
+
+        # close handling
+        root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        # optional: clicking canvas launches burst
+        self.canvas.bind("<Button-1>", lambda e: self._spawn_confetti(e.x, e.y, count=80))
+
+    def draw_cake(self):
+        cx = WIDTH // 2
+        base_y = HEIGHT // 2 + 60
+        # bottom layer
+        self.canvas.create_rectangle(cx-140, base_y-40, cx+140, base_y+40, fill='#ffd7b5', outline='', width=0)
+        # top layer
+        self.canvas.create_rectangle(cx-100, base_y-90, cx+100, base_y-40, fill='#ffe7f0', outline='', width=0)
+        # candle
+        self.candle_id = self.canvas.create_rectangle(cx-8, base_y-140, cx+8, base_y-108, fill='white', outline='')
+        # flame (as oval)
+        self.flame_base_coords = (cx-10, base_y-150, cx+10, base_y-132)
+        self.flame_id = self.canvas.create_oval(*self.flame_base_coords, fill='#ffb84d', outline='')
+
+        # sprinkles / decoration (small circles)
+        for i in range(12):
+            rx = random.randint(cx-120, cx+120)
+            ry = random.randint(base_y-80, base_y+30)
+            col = random.choice(['#c28bff','#ff9aa2','#76f29a','#6bd0ff'])
+            self.canvas.create_oval(rx, ry, rx+8, ry+8, fill=col, outline='')
+
+    def _spawn_confetti(self, x=None, y=None, count=40):
+        if x is None:
+            x = random.randint(100, WIDTH-100)
+        if y is None:
+            y = 60
+        for _ in range(count):
+            px = x + random.uniform(-80, 80)
+            py = y + random.uniform(-20, 20)
+            self.confetti.append(Confetti(self.canvas, px, py))
+
+    def celebrate(self):
+        name = self.name_entry.get().strip()
+        if name:
+            self.title_text.set(f"Happy Birthday, {name}!")
+            self.subtitle_text.set(f"Today is all about you, {name} — enjoy!")
+        else:
+            self.title_text.set("Happy Birthday!")
+            self.subtitle_text.set("Wishing you a day full of love and laughter.")
+        # spawn a burst of confetti
+        midx, midy = WIDTH//2, HEIGHT//2 - 40
+        self._spawn_confetti(midx, midy, count=80)
+
+    def _animate(self):
+        if not self.running:
+            return
+        # update flame flicker: scale up/down
+        s = 1 + 0.08 * random.uniform(-1, 1)
+        x1, y1, x2, y2 = self.flame_base_coords
+        cx = (x1 + x2) / 2
+        cy = (y1 + y2) / 2
+        w = (x2 - x1) * s
+        h = (y2 - y1) * s
+        self.canvas.coords(self.flame_id, cx - w/2, cy - h/2, cx + w/2, cy + h/2)
+        # change flame color slightly
+        flame_col = random.choice(['#ffd76b', '#ffb84d', '#ff8a5c', '#fff3'])
+        self.canvas.itemconfig(self.flame_id, fill=flame_col)
+
+        # update confetti
+        alive = []
+        for c in list(self.confetti):
+            if c.update():
+                alive.append(c)
+            else:
+                # remove from canvas
+                try:
+                    self.canvas.delete(c.id)
+                except Exception:
+                    pass
+        self.confetti = alive
+
+        # subtle gentle floating particles (occasionally spawn a few)
+        if random.random() < 0.02:
+            self._spawn_confetti(random.randint(100, WIDTH-100), 20, count=6)
+
+        # schedule next frame (~50 fps)
+        self.root.after(18, self._animate)
+
+    def _on_close(self):
+        self.running = False
+        self.root.destroy()
+
+if __name__ == '__main__':
+    root = tk.Tk()
+    root.geometry(f"{WIDTH}x{HEIGHT}")
+    app = BirthdayApp(root)
+    root.mainloop()
